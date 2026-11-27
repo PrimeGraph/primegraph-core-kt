@@ -29,7 +29,7 @@ Everything lives in one Kotlin package, `com.github.primegraph.core.runtime`.
 | file | declares |
 | --- | --- |
 | `DslError.kt` | `DslError<Payload>`, `DslThrow`, `DslErrorView<Payload>`, `DSL_ERROR_MESSAGES`, `defaultErrorMessage`, `arrivedErrorCode`, `arrivedErrorJson`, `coercedPayload`, `coerceError` |
-| `UnhandledErrors.kt` | `UnhandledErrors` — the one channel for an error nobody received: `report(error, place, step)`, `last()`, `subscribe(listener)` (returns the unsubscribe), `clear()` — with its record `UnhandledError` and `UnhandledErrorListener` |
+| `UnhandledErrors.kt` | `UnhandledErrors` — the one channel for an error nobody received: `report(error, place, step)`, `last()`, `records()` (oldest first), `configure(keep, print)` (default: keep `UnhandledErrorKeep.Last(1)`, print), `subscribe(listener)` (returns the unsubscribe), `clear()` — with its record `UnhandledError`, `UnhandledErrorListener` and `UnhandledErrorKeep` (`All` or `Last(count)`) |
 | `Runtime.kt` | `Runtime`, and under it `Runtime.File`, `Runtime.FormPart`, `Runtime.formField` |
 | `Http.kt` | `HttpAuth`, `HttpRequest`, `HttpResponse` — the value types of one outbound call, with no transport beside them |
 | `IntegralJson.kt` | `integralJson` — every whole number in a JSON tree (or JSON text) respelled as an integer literal, the one call emitted code makes before a typed decode |

@@ -13,6 +13,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
@@ -32,6 +33,7 @@ class UnhandledErrorsTest {
     fun reset() {
         unsubscribers.forEach { it() }
         unsubscribers.clear()
+        UnhandledErrors.configure(keep = UnhandledErrorKeep.Last(1), print = true)
         UnhandledErrors.clear()
     }
 
@@ -256,5 +258,105 @@ class UnhandledErrorsTest {
 
         assertEquals(threads * perThread, calls.get())
         assertNotNull(UnhandledErrors.last())
+    }
+
+    private fun reportSteps(vararg steps: String) {
+        for (step in steps) {
+            UnhandledErrors.report(raised("aborted", step), "A", step)
+        }
+    }
+
+    private fun keptSteps(): List<String> = UnhandledErrors.records().map { it.step }
+
+    @Test
+    fun `keeps one record and prints by default`() {
+        val lines = capturedErr { reportSteps("one", "two") }
+
+        assertEquals(listOf("two"), keptSteps())
+        assertEquals(2, lines.size)
+    }
+
+    @Test
+    fun `keeps the last N records oldest first under a limit`() {
+        UnhandledErrors.configure(keep = UnhandledErrorKeep.Last(2))
+
+        capturedErr { reportSteps("one", "two", "three") }
+
+        assertEquals(listOf("two", "three"), keptSteps())
+        assertEquals("three", UnhandledErrors.last()?.step)
+    }
+
+    @Test
+    fun `keeps every record under All, and clear drops them all`() {
+        UnhandledErrors.configure(keep = UnhandledErrorKeep.All)
+
+        capturedErr { reportSteps("s0", "s1", "s2", "s3", "s4") }
+
+        assertEquals(5, UnhandledErrors.records().size)
+        UnhandledErrors.clear()
+        assertEquals(emptyList(), UnhandledErrors.records())
+        assertNull(UnhandledErrors.last())
+    }
+
+    @Test
+    fun `trims the oldest records at once when the limit is lowered`() {
+        UnhandledErrors.configure(keep = UnhandledErrorKeep.All)
+        capturedErr { reportSteps("one", "two", "three") }
+
+        UnhandledErrors.configure(keep = UnhandledErrorKeep.Last(1))
+
+        assertEquals(listOf("three"), keptSteps())
+    }
+
+    @Test
+    fun `hands out the kept records as a copy`() {
+        capturedErr { reportSteps("one") }
+
+        val kept = UnhandledErrors.records()
+        UnhandledErrors.clear()
+
+        assertEquals(1, kept.size)
+    }
+
+    @Test
+    fun `with print off writes nothing for a report but still records and notifies`() {
+        UnhandledErrors.configure(print = false)
+        val seen = mutableListOf<String>()
+        subscribe { seen.add(it.step) }
+
+        val lines = capturedErr { reportSteps("one") }
+
+        assertEquals(emptyList(), lines)
+        assertEquals("one", UnhandledErrors.last()?.step)
+        assertEquals(listOf("one"), seen)
+    }
+
+    @Test
+    fun `with print off still prints a failing listener`() {
+        UnhandledErrors.configure(print = false)
+        subscribe { throw IllegalStateException("listener broke") }
+
+        val lines = capturedErr { reportSteps("one") }
+
+        assertEquals(1, lines.size)
+        assertTrue(lines[0].startsWith("[primegraph] unhandled error listener failed: "))
+    }
+
+    @Test
+    fun `changes one setting without touching the other`() {
+        UnhandledErrors.configure(keep = UnhandledErrorKeep.Last(3))
+        UnhandledErrors.configure(print = false)
+        UnhandledErrors.configure(keep = UnhandledErrorKeep.Last(2))
+
+        val lines = capturedErr { reportSteps("one", "two", "three") }
+
+        assertEquals(emptyList(), lines)
+        assertEquals(listOf("two", "three"), keptSteps())
+    }
+
+    @Test
+    fun `rejects a limit that is not positive`() {
+        assertFailsWith<IllegalArgumentException> { UnhandledErrorKeep.Last(0) }
+        assertFailsWith<IllegalArgumentException> { UnhandledErrorKeep.Last(-1) }
     }
 }

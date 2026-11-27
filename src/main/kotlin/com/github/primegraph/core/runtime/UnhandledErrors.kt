@@ -21,21 +21,35 @@ public data class UnhandledError(
 
 public typealias UnhandledErrorListener = (UnhandledError) -> Unit
 
+/** How many records [UnhandledErrors] keeps: every one, or the last [Last.count]. */
+public sealed interface UnhandledErrorKeep {
+    public data object All : UnhandledErrorKeep
+
+    public data class Last(public val count: Int) : UnhandledErrorKeep {
+        init {
+            require(count > 0) { "keep must be a positive whole number, got $count" }
+        }
+    }
+}
+
 /**
  * The one point every generated package hands an error nobody received.
  *
  * It lives in the core because the core is the one artifact a classpath holds
  * once: a channel declared per package would split a graph's unhandled errors
- * across as many channels as it has packages. It only keeps the last record,
- * prints it and notifies the listeners; what happens next is the graph's
- * business. Nothing is installed when the object loads — the channel receives
+ * across as many channels as it has packages. It only keeps records, prints
+ * them and notifies the listeners (by default it keeps one and prints); what
+ * happens next is the graph's business. Nothing is installed when the object loads — the channel receives
  * only what PrimeGraph code reports to it.
  */
 public object UnhandledErrors {
     private const val PREFIX = "[primegraph]"
 
     private val lock = Any()
-    private var lastRecord: UnhandledError? = null
+    // Oldest first.
+    private val kept = ArrayDeque<UnhandledError>()
+    private var keep: UnhandledErrorKeep = UnhandledErrorKeep.Last(1)
+    private var print = true
     private var nextToken = 0L
 
     // Keyed by a fresh token per subscription, so the same listener subscribed
@@ -49,17 +63,36 @@ public object UnhandledErrors {
             step = step,
             time = OffsetDateTime.now(ZoneOffset.UTC),
         )
-        val snapshot = synchronized(lock) {
-            lastRecord = record
-            listeners.values.toList()
+        val (snapshot, printing) = synchronized(lock) {
+            kept.addLast(record)
+            trim()
+            listeners.values.toList() to print
         }
-        System.err.println(
-            "$PREFIX unhandled ${record.error.code} at $place ($step): ${record.error.payload}",
-        )
+        if (printing) {
+            System.err.println(
+                "$PREFIX unhandled ${record.error.code} at $place ($step): ${record.error.payload}",
+            )
+        }
         notify(snapshot, record)
     }
 
-    public fun last(): UnhandledError? = synchronized(lock) { lastRecord }
+    public fun last(): UnhandledError? = synchronized(lock) { kept.lastOrNull() }
+
+    /** The kept records, oldest first, as a copy. */
+    public fun records(): List<UnhandledError> = synchronized(lock) { kept.toList() }
+
+    /** Changes the settings passed; a setting left null stays as it is. */
+    public fun configure(keep: UnhandledErrorKeep? = null, print: Boolean? = null) {
+        synchronized(lock) {
+            if (keep != null) {
+                this.keep = keep
+                trim()
+            }
+            if (print != null) {
+                this.print = print
+            }
+        }
+    }
 
     public fun subscribe(listener: UnhandledErrorListener): () -> Unit {
         val token = synchronized(lock) {
@@ -77,7 +110,17 @@ public object UnhandledErrors {
 
     public fun clear() {
         synchronized(lock) {
-            lastRecord = null
+            kept.clear()
+        }
+    }
+
+    // Called with the lock held.
+    private fun trim() {
+        val limit = keep
+        if (limit is UnhandledErrorKeep.Last) {
+            while (kept.size > limit.count) {
+                kept.removeFirst()
+            }
         }
     }
 
