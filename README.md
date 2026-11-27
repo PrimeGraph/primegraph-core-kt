@@ -33,7 +33,7 @@ Everything lives in one Kotlin package, `com.github.primegraph.core.runtime`.
 | `Runtime.kt` | `Runtime`, and under it `Runtime.File`, `Runtime.FormPart`, `Runtime.formField` |
 | `Http.kt` | `HttpAuth`, `HttpRequest`, `HttpResponse` — the value types of one outbound call, with no transport beside them |
 | `IntegralJson.kt` | `integralJson` — every whole number in a JSON tree (or JSON text) respelled as an integer literal, the one call emitted code makes before a typed decode |
-| `Serialization.kt` | the codec core: `UUIDSerializer`, `OffsetDateTimeSerializer`, `CalendarDaySerializer`, `BigDecimalSerializer`, `ByteArraySerializer`, `dslSerializersModule`, `ktJson`, `unionBranchElement` / `unionBranchOf` / `unionBranchOfFirst` / `unionBranchTag` / `unionBranchMismatch`, `jsonEncoderOf`, `jsonDecoderOf`, `jsonElementOfAny`, `jsonElementOfSerializable` |
+| `Serialization.kt` | the codec core: `UUIDSerializer`, `OffsetDateTimeSerializer`, `CalendarDaySerializer`, `BigDecimalSerializer`, `ByteArraySerializer`, `AnySerializer`, `dslSerializersModule`, `ktJson`, `unionBranchElement` / `unionBranchOf` / `unionBranchOfFirst` / `unionBranchTag` / `unionBranchMismatch`, `jsonEncoderOf`, `jsonDecoderOf`, `jsonElementOfAny`, `anyOfJsonElement`, `jsonElementOfSerializable` |
 
 Every name is spelled exactly as the emitters spell it today, so an emitted call site is unchanged by
 the move; only the import line differs.

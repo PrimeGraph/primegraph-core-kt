@@ -119,6 +119,30 @@ public object ByteArraySerializer : KSerializer<ByteArray> {
 }
 
 /**
+ * The untyped value a DSL `any` field and a free-form object's values hold. It
+ * writes what [jsonElementOfAny] renders for the value and reads JSON back into
+ * the plain values [anyOfJsonElement] yields, so an untyped field crosses JSON
+ * the way an untyped value does everywhere else. Only a JSON codec carries it:
+ * an untyped value has no shape any other format could be told.
+ */
+public object AnySerializer : KSerializer<Any> {
+    override val descriptor: SerialDescriptor = JsonElement.serializer().descriptor
+
+    override fun serialize(encoder: Encoder, value: Any) {
+        val json = encoder as? JsonEncoder
+            ?: throw SerializationException("an untyped value travels only as JSON")
+        json.encodeJsonElement(jsonElementOfAny(value))
+    }
+
+    override fun deserialize(decoder: Decoder): Any {
+        val json = decoder as? JsonDecoder
+            ?: throw SerializationException("an untyped value travels only as JSON")
+        return anyOfJsonElement(json.decodeJsonElement())
+            ?: throw SerializationException("null where an untyped value is required")
+    }
+}
+
+/**
  * The contextual bindings every `@Contextual` model field resolves against.
  * While each generated package registered its own copy, the encode was decided
  * by whichever package's `ktJson` happened to perform it; one shared module
@@ -129,6 +153,7 @@ public val dslSerializersModule: SerializersModule = SerializersModule {
     contextual(OffsetDateTime::class, OffsetDateTimeSerializer)
     contextual(BigDecimal::class, BigDecimalSerializer)
     contextual(ByteArray::class, ByteArraySerializer)
+    contextual(Any::class, AnySerializer)
 }
 
 // Key presence on the wire follows `required`, not Kotlin nullability.
@@ -234,6 +259,38 @@ public fun jsonElementOfAny(value: Any?): JsonElement = when (value) {
         JsonObject(value.entries.associate { (k, v) -> k.toString() to jsonElementOfAny(v) })
     is kotlin.collections.List<*> -> JsonArray(value.map { jsonElementOfAny(it) })
     else -> jsonElementOfSerializable(value) ?: JsonPrimitive(value.toString())
+}
+
+private val jsonNumberToken = Regex("""^-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$""")
+
+/**
+ * The plain value a JSON tree stands for: an object is a `Map<String, Any?>` in
+ * document order, an array a `List<Any?>`, a string a `String`, a boolean a
+ * `Boolean`, a null a null. An integer token is the narrowest of `Int`, `Long`
+ * and `BigInteger` that holds it; a token with a fraction or an exponent is a
+ * `Double`. These are the values `json.unmarshal` gives a DSL `any`.
+ */
+public fun anyOfJsonElement(element: JsonElement): Any? = when (element) {
+    is JsonNull -> null
+    is JsonObject -> element.mapValues { (_, member) -> anyOfJsonElement(member) }
+    is JsonArray -> element.map { anyOfJsonElement(it) }
+    is JsonPrimitive -> anyOfJsonPrimitive(element)
+}
+
+// The lenient codec takes an unquoted word as a literal, so a literal that is
+// neither a boolean nor a JSON number is refused here rather than read as text.
+private fun anyOfJsonPrimitive(element: JsonPrimitive): Any {
+    val content = element.content
+    return when {
+        element.isString -> content
+        content == "true" -> true
+        content == "false" -> false
+        !jsonNumberToken.matches(content) ->
+            throw SerializationException("unexpected JSON token: " + content)
+        content.none { it == '.' || it == 'e' || it == 'E' } ->
+            content.toIntOrNull() ?: content.toLongOrNull() ?: java.math.BigInteger(content)
+        else -> content.toDouble()
+    }
 }
 
 /**
