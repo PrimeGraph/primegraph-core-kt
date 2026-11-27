@@ -8,6 +8,7 @@ import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
 import kotlinx.serialization.descriptors.SerialDescriptor
 import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonDecoder
@@ -16,6 +17,8 @@ import kotlinx.serialization.json.JsonEncoder
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.JsonUnquotedLiteral
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.modules.SerializersModule
 import kotlinx.serialization.serializer
@@ -131,7 +134,7 @@ public object AnySerializer : KSerializer<Any> {
     override fun serialize(encoder: Encoder, value: Any) {
         val json = encoder as? JsonEncoder
             ?: throw SerializationException("an untyped value travels only as JSON")
-        json.encodeJsonElement(jsonElementOfAny(value))
+        json.encodeJsonElement(verbatimNumbers(jsonElementOfAny(value)))
     }
 
     override fun deserialize(decoder: Decoder): Any {
@@ -140,6 +143,24 @@ public object AnySerializer : KSerializer<Any> {
         return anyOfJsonElement(json.decodeJsonElement())
             ?: throw SerializationException("null where an untyped value is required")
     }
+}
+
+/**
+ * The same JSON with every number written as its own digits. The JSON element
+ * serializer re-reads a number literal through a double, which rounds a long
+ * decimal and drops trailing zeros; an unquoted literal is written verbatim.
+ */
+@OptIn(ExperimentalSerializationApi::class)
+private fun verbatimNumbers(element: JsonElement): JsonElement = when (element) {
+    is JsonNull -> element
+    is JsonObject -> JsonObject(element.mapValues { (_, value) -> verbatimNumbers(value) })
+    is JsonArray -> JsonArray(element.map { verbatimNumbers(it) })
+    is JsonPrimitive ->
+        if (element.isString || element.booleanOrNull != null) {
+            element
+        } else {
+            JsonUnquotedLiteral(element.content)
+        }
 }
 
 /**
