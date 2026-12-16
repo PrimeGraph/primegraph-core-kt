@@ -61,6 +61,9 @@ public object UUIDSerializer : KSerializer<UUID> {
 // they are zero, and writes the offset it carries rather than `Z` — three ways
 // to disagree with the one wire format `time.now()` defines. The instant is
 // normalised to UTC and written with the fixed three fractional digits.
+//
+// A model property reads a calendar day through its own serializer; a day that
+// stands alone, in a list or as a map value has no property and arrives here.
 public object OffsetDateTimeSerializer : KSerializer<OffsetDateTime> {
     override val descriptor: SerialDescriptor =
         PrimitiveSerialDescriptor("java.time.OffsetDateTime", PrimitiveKind.STRING)
@@ -69,8 +72,10 @@ public object OffsetDateTimeSerializer : KSerializer<OffsetDateTime> {
         encoder.encodeString(instantToWireText(value))
     }
 
-    override fun deserialize(decoder: Decoder): OffsetDateTime =
-        java.time.OffsetDateTime.parse(decoder.decodeString())
+    override fun deserialize(decoder: Decoder): OffsetDateTime {
+        val text = decoder.decodeString()
+        return if (text.length == 10) calendarDayOfWireText(text) else OffsetDateTime.parse(text)
+    }
 }
 
 // The reader is wider than the writer: a calendar date has no instant, so a

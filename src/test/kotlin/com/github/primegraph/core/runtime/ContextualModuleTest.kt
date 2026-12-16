@@ -70,6 +70,18 @@ class ContextualModuleTest {
     }
 
     @Test
+    fun `ktJson reads a calendar day that stands alone as its first instant`() {
+        val days = ktJson.decodeFromString<List<@Contextual OffsetDateTime>>(
+            """["2026-01-02","2026-01-02T00:00:00Z"]""",
+        )
+
+        assertEquals(List(2) { OffsetDateTime.parse("2026-01-02T00:00:00Z") }, days)
+        assertFailsWith<Exception> {
+            ktJson.decodeFromString<List<@Contextual OffsetDateTime>>("""["2026-13-45"]""")
+        }
+    }
+
+    @Test
     fun `ktJson resolves every contextual field of a model`() {
         val text = ktJson.encodeToString(model)
 
